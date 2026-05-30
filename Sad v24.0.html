@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Мій Піксельний Світ</title>
+    <style>
+        body { margin: 0; padding: 0; background-color: #3e8c3a; font-family: 'Segoe UI', sans-serif; user-select: none; overflow: hidden; }
+        #ui-panel { position: absolute; top: 10px; left: 10px; background: rgba(255, 255, 255, 0.9); padding: 15px; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); display: flex; flex-direction: column; gap: 10px; z-index: 10; max-height: 90vh; overflow-y: auto; }
+        .stats { font-size: 14px; font-weight: bold; color: #333; }
+        .stats span { font-size: 16px; color: #000; }
+        .btn-group { display: flex; gap: 5px; flex-wrap: wrap; max-width: 280px; }
+        button { padding: 6px 10px; font-size: 13px; cursor: pointer; border: 2px solid #333; border-radius: 5px; background: #fff; font-weight: bold; transition: 0.2s; }
+        button:hover { background: #ddd; }
+        button.active { background: #ffeb3b; border-color: #f57f17; }
+        #game-canvas { display: block; background: #55b050; }
+        #secret-checkmark { position: absolute; bottom: 20px; right: 20px; width: 20px; height: 20px; opacity: 0.2; cursor: pointer; z-index: 20; display: flex; align-items: center; justify-content: center; font-size: 14px; color: #fff; background: rgba(0,0,0,0.2); border-radius: 50%; }
+        #secret-checkmark:hover { opacity: 0.5; }
+        #btn-reset-game { position: absolute; top: 10px; right: 10px; background: #ff5252; color: white; border: 2px solid #b71c1c; box-shadow: 0 4px 6px rgba(0,0,0,0.2); z-index: 10; }
+        #btn-reset-game:hover { background: #ff1744; }
+    </style>
+</head>
+<body>
+
+    <div id="ui-panel">
+        <div class="stats">Монети: <span id="money-display">90</span> 🪙</div>
+        <div class="stats">Жителі: <span id="pop-display">0</span> 👤 | Фермери: <span id="farmer-display">0</span> 👨‍🌾</div>
+        <div class="stats" id="time-display" style="color: #e65100;">Час: День ☀️</div>
+        <hr style="width:100%; border:1px solid #ccc; margin: 2px 0;">
+        <div class="btn-group">
+            <button id="btn-move" class="active" onclick="setMode('move')">🚶 Огляд</button>
+            <button id="btn-house" onclick="setMode('house')">🏠 Хата (50)</button>
+            <button id="btn-farmhouse" onclick="setMode('farmhouse')" style="background: #e1f5fe; border-color: #0288d1;">🚜 Супер-Хата (100)</button>
+            <button id="btn-bandit_knighthouse" onclick="setMode('bandit_knighthouse')" style="background: #ffe0b2; border-color: #f57c00;">🥷 Хата Л. Бандита (100)</button>
+            <button id="btn-knighthouse" onclick="setMode('knighthouse')" style="background: #eceff1; border-color: #607d8b;">⚔️ Хата Лицаря (1000)</button>
+            <button id="btn-kinghouse" onclick="setMode('kinghouse')" style="background: #fff8e1; border-color: #ffb300;">👑 Хата Короля (10k)</button>
+            <button id="btn-fence" onclick="setMode('fence')" style="background: #efebe9; border-color: #5d4037;">🚧 Паркан (3)</button>
+            <button id="btn-gate" onclick="setMode('gate')" style="background: #f5f5f5; border-color: #757575;">🚪 Хвіртка (10)</button>
+            <button id="btn-wheat" onclick="setMode('wheat')">🌾 Пшениця (5)</button>
+            <button id="btn-flower" onclick="setMode('flower')">🌸 Квітка (5)</button>
+            <button id="btn-carrot" onclick="setMode('carrot')">🥕 Морква (6)</button>
+            <button id="btn-potato" onclick="setMode('potato')">🥔 Картопля (4)</button>
+            <button id="btn-apple" onclick="setMode('apple')">🍎 Яблуня (15)</button>
+            <button id="btn-oak" onclick="setMode('oak')" style="background: #e8f5e9; border-color: #2e7d32;">🌳 Королівський Дуб (15k)</button>
+            <button id="btn-fertilizer" onclick="setMode('fertilizer')" style="background: #f3e5f5; border-color: #8e24aa;">🧪 Добриво (100)</button>
+            <button id="btn-superfertilizer" onclick="setMode('superfertilizer')" style="background: #e0f2f1; border-color: #009688;">🧪 Супер-Добриво (300)</button>
+            <button id="btn-harvest" onclick="setMode('harvest')">🧺 Збір</button>
+            <button id="btn-delete" style="background: #ffcdd2;" onclick="setMode('delete')">❌ Видалити</button>
+        </div>
+    </div>
+
+    <button id="btn-reset-game" onclick="resetGame()">🔄 Почати заново</button>
+    <div id="secret-checkmark" onclick="checkSecretPassword()">✓</div>
+    <canvas id="game-canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        function resizeCanvas() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+        resizeCanvas();
+
+        let money = 90;
+        let currentMode = 'move'; 
+        const tileSize = 40; 
+        let buildings = [];
+        let plants = [];
+        let humans = [];
+        let guards = [];
+        let royalGuards = []; 
+
+        let gameTime = 0; 
+        const DAY_DURATION = 150 * 60;  
+        const NIGHT_DURATION = 90 * 60; 
+        const TOTAL_CYCLE = DAY_DURATION + NIGHT_DURATION;
+        let isNight = false;
+
+        function loadGame() {
+            const savedMoney = localStorage.getItem('pixel_world_money');
+            if (savedMoney !== null) money = parseInt(savedMoney);
+            const savedBuildings = localStorage.getItem('pixel_world_buildings');
+            if (savedBuildings !== null) buildings = JSON.parse(savedBuildings);
+            const savedPlants = localStorage.getItem('pixel_world_plants');
+            if (savedPlants !== null) plants = JSON.parse(savedPlants);
+            const savedHumans = localStorage.getItem('pixel_world_humans_v3');
+            if (savedHumans !== null) {
+                JSON.parse(savedHumans).forEach(hData => {
+                    let h = new Human(hData.x, hData.y, hData.isFarmer, hData.homeId, hData.isBandit, hData.isKing, hData.isKnight);
+                    h.hungerTimer = hData.hungerTimer || Date.now() + Math.random() * 25000 + 20000;
+                    h.isHungry = hData.isHungry || false;
+                    h.starveTimeStart = hData.starveTimeStart || null;
+                    h.nightsWithoutSleep = hData.nightsWithoutSleep || 0;
+                    h.hasSleptThisNight = hData.hasSleptThisNight || false;
+                    h.banditHP = hData.banditHP !== undefined ? hData.banditHP : 2;
+                    h.hp = hData.hp !== undefined ? hData.hp : 3;
+                    h.maxHp = hData.maxHp || 3;
+                    humans.push(h);
+                });
+            }
+        }
+
+        function saveGame() {
+            localStorage.setItem('pixel_world_money', money);
+            localStorage.setItem('pixel_world_buildings', JSON.stringify(buildings));
+            localStorage.setItem('pixel_world_plants', JSON.stringify(plants));
+            const humansData = humans.map(h => ({
+                x: h.x, y: h.y, isFarmer: h.isFarmer, homeId: h.homeId, isBandit: h.isBandit, isKing: h.isKing, isKnight: h.isKnight,
+                hungerTimer: h.hungerTimer, isHungry: h.isHungry, starveTimeStart: h.starveTimeStart,
+                nightsWithoutSleep: h.nightsWithoutSleep, hasSleptThisNight: h.hasSleptThisNight, banditHP: h.banditHP, hp: h.hp, maxHp: h.maxHp
+            }));
+            localStorage.setItem('pixel_world_humans_v3', JSON.stringify(humansData));
+        }
+
+        function resetGame() {
+            if (confirm("Почати заново?")) {
+                localStorage.clear(); money = 90; buildings = []; plants = []; humans = []; guards = []; royalGuards = [];
+                setMode('move'); updateUI(); alert("Гру скинуто!");
+            }
+        }
+
+        function updateUI() {
+            document.getElementById('money-display').innerText = money;
+            document.getElementById('pop-display').innerText = humans.filter(h => !h.isFarmer && !h.isBandit && !h.isKnight).length;
+            document.getElementById('farmer-display').innerText = humans.filter(h => h.isFarmer).length;
+            const timePanel = document.getElementById('time-display');
+            timePanel.innerText = isNight ? "Час: Ніч 🌙" : "Час: День ☀️";
+            timePanel.style.color = isNight ? "#3f51b5" : "#e65100";
+        }
+
+        function setMode(mode) {
+            currentMode = mode;
+            document.querySelectorAll('.btn-group button').forEach(btn => btn.classList.remove('active'));
+            document.getElementById(`btn-${mode}`).classList.add('active');
+        }
+
+        function checkSecretPassword() {
+            if (prompt("Введіть пароль:") === "Sad0000") {
+                let amount = parseInt(prompt("Сума монет:"));
+                if (!isNaN(amount)) { money += amount; if (money < 0) money = 0; updateUI(); saveGame(); }
+            }
+        }
+
+        class Guard {
+            constructor(king, offsetX, offsetY, isRoyal = false) {
+                this.king = king;
+                this.offsetX = offsetX;
+                this.offsetY = offsetY;
+                this.x = king.x + offsetX;
+                this.y = king.y + offsetY;
+                this.hp = isRoyal ? 5 : 3;
+                this.maxHp = isRoyal ? 5 : 3;
+                this.speed = isRoyal ? 2.5 : 2.0;
+                this.attackCooldown = 0;
+                this.isRoyal = isRoyal;
+            }
+            update() {
+                let bandits = humans.filter(h => h.isBandit);
+                let closestBandit = null;
+                let minDist = Infinity;
+                bandits.forEach(b => {
+                    let d = Math.sqrt(Math.pow(this.x - b.x, 2) + Math.pow(this.y - b.y, 2));
+                    if (d < minDist) { minDist = d; closestBandit = b; }
+                });
+
+                if (closestBandit && minDist < (this.isRoyal ? 250 : 150)) {
+                    let dx = closestBandit.x - this.x;
+                    let dy = closestBandit.y - this.y;
+                    let dist = Math.sqrt(dx*dx + dy*dy);
+                    if (dist > 10) {
+                        this.x += (dx / dist) * this.speed;
+                        this.y += (dy / dist) * this.speed;
+                    }
+                    if (dist < 18 && this.attackCooldown <= 0) {
+                        closestBandit.banditHP--;
+                        showFloatingText(closestBandit.x, closestBandit.y - 15, this.isRoyal ? "⚔️ Королівська варта!" : "⚔️ Удар Вартового!");
+                        this.attackCooldown = 40;
+                        if (closestBandit.banditHP <= 0) {
+                            showFloatingText(closestBandit.x, closestBandit.y - 25, "💀 Злодія ліквідовано!");
+                            let idx = humans.indexOf(closestBandit);
+                            if (idx > -1) humans.splice(idx, 1);
+                            saveGame();
+                        }
+                    }
+                } else {
+                    let targetX = this.king.x + this.offsetX;
+                    let targetY = this.king.y + this.offsetY;
+                    let dx = targetX - this.x;
+                    let dy = targetY - this.y;
+                    let dist = Math.sqrt(dx*dx + dy*dy);
+                    if (dist > 5) {
+                        this.x += (dx / dist) * this.speed;
+                        this.y += (dy / dist) * this.speed;
+                    }
+                }
+                if (this.attackCooldown > 0) this.attackCooldown--;
+            }
+            draw() {
+                ctx.fillStyle = this.isRoyal ? '#e53935' : '#1565c0'; ctx.fillRect(this.x - 5, this.y - 15, 10, 15);
+                ctx.fillStyle = '#ffdbac'; ctx.beginPath(); ctx.arc(this.x, this.y - 18, 5, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = this.isRoyal ? '#ffd700' : '#cfd8dc'; ctx.fillRect(this.x - 7, this.y - 12, 2, 10); 
+                ctx.font = 'bold 9px Arial'; ctx.fillStyle = '#fff'; ctx.fillText((this.isRoyal ? '👑🛡️' : '🛡️') + this.hp, this.x - 12, this.y - 25);
+            }
+        }
+
+        class Human {
+            constructor(x, y, isFarmer = false, homeId = null, isBandit = false, isKing = false, isKnight = false) {
+                this.x = x; this.y = y; this.targetX = x; this.targetY = y;
+                this.isBandit = isBandit; this.isKing = isKing; this.isKnight = isKnight;
+                this.banditHP = isKnight && isBandit ? 4 : 2; 
+                this.hp = 3;
+                this.maxHp = 3;
+                this.speed = isBandit ? 1.6 : (isKing ? 1.0 : (isFarmer ? 1.4 : (isKnight ? 1.5 : 1.2)));
+                this.color = isBandit ? '#000000' : (isKing ? '#e1bee7' : (isFarmer ? '#ffb300' : (isKnight ? '#78909c' : `hsl(${Math.random() * 360}, 70%, 60%)`)));
+                this.isFarmer = isFarmer; this.homeId = homeId;
+                this.state = 'walk'; this.decisionTimer = Date.now() + Math.random() * 15000 + 15000;
+                this.hungerTimer = Date.now() + Math.random() * 25000 + 25000;
+                this.isHungry = false; this.starveTimeStart = null;
+                this.stealTimer = Date.now() + Math.random() * 5000 + 5000;
+                this.healTimer = Date.now() + Math.random() * 3000 + 3000; 
+                this.banditAttackCooldown = 0;
+                this.knightAttackCooldown = 0;
+                
+                this.nightsWithoutSleep = 0;
+                this.hasSleptThisNight = false;
+            }
+
+            update() {
+                if (this.isKing) {
+                    let bandits = humans.filter(h => h.isBandit);
+                    let banditNear = bandits.some(b => Math.sqrt(Math.pow(this.x - b.x, 2) + Math.pow(this.y - b.y, 2)) < 120);
+                    
+                    if (banditNear) {
+                        if (guards.length === 0) {
+                            guards.push(new Guard(this, -20, -10));
+                            guards.push(new Guard(this, 20, -10));
+                            showFloatingText(this.x, this.y - 35, "⚔️ Варта, до мене!");
+                        }
+                        if (royalGuards.length === 0) {
+                            showFloatingText(this.x, this.y - 50, "👑 Заклик Лицарів Охорони! (10)");
+                            for(let i = 0; i < 10; i++) {
+                                let angle = (i / 10) * Math.PI * 2;
+                                let ox = Math.cos(angle) * 45;
+                                let oy = Math.sin(angle) * 45;
+                                royalGuards.push(new Guard(this, ox, oy, true));
+                            }
+                        }
+                    } else {
+                        if (guards.length > 0) guards = [];
+                        if (royalGuards.length > 0) royalGuards = []; 
+                    }
+                }
+
+                if (this.isKnight && !this.isBandit) {
+                    if (Date.now() > this.healTimer) {
+                        this.healTimer = Date.now() + 5000;
+                        humans.forEach(h => {
+                            if (h !== this && Math.sqrt(Math.pow(this.x - h.x, 2) + Math.pow(this.y - h.y, 2)) < 80) {
+                                if (h.hp < h.maxHp) {
+                                    h.hp = Math.min(h.maxHp, h.hp + 1);
+                                    showFloatingText(h.x, h.y - 10, "💚 Лікування");
+                                }
+                            }
+                        });
+                        guards.forEach(g => {
+                            if (Math.sqrt(Math.pow(this.x - g.x, 2) + Math.pow(this.y - g.y, 2)) < 80) {
+                                if (g.hp < g.maxHp) { g.hp = Math.min(g.maxHp, g.hp + 1); showFloatingText(g.x, g.y - 10, "💚 Лікування"); }
+                            }
+                        });
+                        royalGuards.forEach(rg => {
+                            if (Math.sqrt(Math.pow(this.x - rg.x, 2) + Math.pow(this.y - rg.y, 2)) < 80) {
+                                if (rg.hp < rg.maxHp) { rg.hp = Math.min(rg.maxHp, rg.hp + 1); showFloatingText(rg.x, rg.y - 10, "💚 Лікування"); }
+                            }
+                        });
+                    }
+
+                    let bandits = humans.filter(h => h.isBandit);
+                    let closestBandit = null;
+                    let minDist = Infinity;
+                    bandits.forEach(b => {
+                        let d = Math.sqrt(Math.pow(this.x - b.x, 2) + Math.pow(this.y - b.y, 2));
+                        if (d < minDist) { minDist = d; closestBandit = b; }
+                    });
+
+                    if (closestBandit && minDist < 200) {
+                        this.targetX = closestBandit.x;
+                        this.targetY = closestBandit.y;
+                        if (minDist < 18 && this.knightAttackCooldown <= 0) {
+                            closestBandit.banditHP--;
+                            showFloatingText(closestBandit.x, closestBandit.y - 15, "⚔️ Удар Лицаря!");
+                            this.knightAttackCooldown = 40;
+                            if (closestBandit.banditHP <= 0) {
+                                showFloatingText(closestBandit.x, closestBandit.y - 25, "💀 Злодія ліквідовано!");
+                                let idx = humans.indexOf(closestBandit);
+                                if (idx > -1) humans.splice(idx, 1);
+                                saveGame();
+                            }
+                        }
+                    }
+                    if (this.knightAttackCooldown > 0) this.knightAttackCooldown--;
+                }
+
+                if (this.isBandit) {
+                    if (guards.length > 0 && this.banditAttackCooldown <= 0) {
+                        guards.forEach((g, gIdx) => {
+                            let distToGuard = Math.sqrt(Math.pow(this.x - g.x, 2) + Math.pow(this.y - g.y, 2));
+                            if (distToGuard < 18 && this.banditAttackCooldown <= 0) {
+                                g.hp--;
+                                showFloatingText(g.x, g.y - 15, "💥 Злодій вдарив варту!");
+                                this.banditAttackCooldown = 50;
+                                if (g.hp <= 0) {
+                                    showFloatingText(g.x, g.y - 25, "💀 Вартовий поліг!");
+                                    guards.splice(gIdx, 1);
+                                }
+                            }
+                        });
+                    }
+
+                    if (royalGuards.length > 0 && this.banditAttackCooldown <= 0) {
+                        royalGuards.forEach((rg, rgIdx) => {
+                            let distToRG = Math.sqrt(Math.pow(this.x - rg.x, 2) + Math.pow(this.y - rg.y, 2));
+                            if (distToRG < 18 && this.banditAttackCooldown <= 0) {
+                                rg.hp--;
+                                showFloatingText(rg.x, rg.y - 15, "💥 Злодій атакує охорону!");
+                                this.banditAttackCooldown = 50;
+                                if (rg.hp <= 0) {
+                                    showFloatingText(rg.x, rg.y - 25, "💀 Охоронець поліг!");
+                                    royalGuards.splice(rgIdx, 1);
+                                }
+                            }
+                        });
+                    }
+                    
+                    let knights = humans.filter(h => h.isKnight && !h.isBandit);
+                    knights.forEach(k => {
+                        let distToKnight = Math.sqrt(Math.pow(this.x - k.x, 2) + Math.pow(this.y - k.y, 2));
+                        if (distToKnight < 18 && this.banditAttackCooldown <= 0) {
+                            showFloatingText(k.x, k.y - 15, "💥 Злодій атакує лицаря!");
+                            this.banditAttackCooldown = 50;
+                            if (Math.random() < 0.15) {
+                                showFloatingText(k.x, k.y - 25, "💀 Лицар поліг!");
+                                if (k.homeId) {
+                                    let home = buildings.find(b => b.x === k.homeId.x && b.y === k.homeId.y);
+                                    if (home) home.isAbandoned = true;
+                                }
+                                let idx = humans.indexOf(k);
+                                if (idx > -1) humans.splice(idx, 1);
+                                saveGame();
+                            }
+                        }
+                    });
+
+                    if (this.banditAttackCooldown > 0) this.banditAttackCooldown--;
+
+                    for (let i = humans.length - 1; i >= 0; i--) {
+                        let target = humans[i];
+                        if (target !== this && !target.isBandit && !target.isKing && !target.isKnight) {
+                            let distToHuman = Math.sqrt(Math.pow(this.x - target.x, 2) + Math.pow(this.y - target.y, 2));
+                            if (distToHuman < 16) {
+                                if (Math.random() < 0.90) {
+                                    if (target.homeId) {
+                                        let home = buildings.find(b => b.x === target.homeId.x && b.y === target.homeId.y);
+                                        if (home) home.isAbandoned = true;
+                                    }
+                                    showFloatingText(target.x, target.y - 15, "⚔️ Грабіж!");
+                                    humans.splice(i, 1);
+                                    updateUI(); saveGame();
+                                }
+                            }
+                        }
+                    }
+
+                    if (Date.now() > this.stealTimer) {
+                        this.stealTimer = Date.now() + 4000;
+                        if (Math.random() < 0.50) {
+                            let hGridX = Math.floor(this.x / tileSize) * tileSize;
+                            let hGridY = Math.floor(this.y / tileSize) * tileSize;
+                            let stolenCount = 0;
+
+                            for (let dx = -tileSize; dx <= tileSize; dx += tileSize) {
+                                for (let dy = -tileSize; dy <= tileSize; dy += tileSize) {
+                                    let targetX = hGridX + dx;
+                                    let targetY = hGridY + dy;
+                                    
+                                    let pIdx = plants.findIndex(p => p.x === targetX && p.y === targetY);
+                                    if (pIdx !== -1) {
+                                        let p = plants[pIdx];
+                                        if (p.type === 'oak') {
+                                            plants = plants.filter(pl => !(pl.originX === p.originX && pl.originY === p.originY));
+                                        } else {
+                                            plants.splice(pIdx, 1);
+                                        }
+                                        stolenCount++;
+                                    }
+                                }
+                            }
+                            if (stolenCount > 0) {
+                                showFloatingText(this.x, this.y - 25, `🥷 Вкрав ${stolenCount} посівів!`);
+                                saveGame();
+                            }
+                        }
+                    }
+                }
+
+                if (!this.isHungry && Date.now() > this.hungerTimer) {
+                    this.isHungry = true; this.starveTimeStart = Date.now();
+                    if(this.state === 'inside_home') this.state = 'walk';
+                }
+                if (this.isHungry && this.starveTimeStart && Date.now() - this.starveTimeStart >= 25000) {
+                    if (this.homeId) {
+                        let home = buildings.find(b => b.x === this.homeId.x && b.y === this.homeId.y);
+                        if (home) home.isAbandoned = true;
+                    }
+                    showFloatingText(this.x, this.y - 15, "💀 Помер від голоду");
+                    const index = humans.indexOf(this); if (index > -1) humans.splice(index, 1);
+                    updateUI(); saveGame(); return;
+                }
+                
+                if (this.nightsWithoutSleep >= 3) {
+                    showFloatingText(this.x, this.y - 15, "💀 Помер без сну (3 ночі)");
+                    if (this.homeId) {
+                        let home = buildings.find(b => b.x === this.homeId.x && b.y === this.homeId.y);
+                        if (home) home.isAbandoned = true;
+                    }
+                    const index = humans.indexOf(this); if (index > -1) humans.splice(index, 1);
+                    updateUI(); saveGame(); return;
+                }
+
+                if (this.state === 'inside_home') {
+                    this.hasSleptThisNight = true;
+                    if (this.isHungry) this.state = 'walk';
+                    else if (!isNight) { 
+                        this.state = 'walk'; 
+                        this.decisionTimer = Date.now() + 5000; 
+                        this.getNewTarget(); 
+                    }
+                    return;
+                }
+
+                if (this.isHungry) {
+                    let closestPlant = this.findClosestReadyPlant();
+                    if (closestPlant) { 
+                        this.targetX = closestPlant.x + 20; 
+                        this.targetY = closestPlant.y + 20; 
+                    } else if (Date.now() > this.decisionTimer) {
+                        this.getNewTarget();
+                        this.decisionTimer = Date.now() + 3000;
+                    }
+                } else if (isNight) {
+                    if (this.homeId) {
+                        let myHome = buildings.find(b => b.x === this.homeId.x && b.y === this.homeId.y && !b.isAbandoned && b.type !== 'fence' && b.type !== 'gate');
+                        if (myHome) { this.targetX = myHome.x + 20; this.targetY = myHome.y + 26; this.state = 'go_home'; }
+                        else { this.goToAnyHouse(); }
+                    } else { this.goToAnyHouse(); }
+                } else if (this.state === 'walk' && Date.now() > this.decisionTimer) {
+                    this.getNewTarget(); this.decisionTimer = Date.now() + Math.random() * 10000 + 5000;
+                }
+
+                let dx = this.targetX - this.x, dy = this.targetY - this.y;
+                let distance = Math.sqrt(dx * dx + dy * dy);
+                
+                if (distance > 2) { 
+                    let stepX = (dx / distance) * this.speed;
+                    let stepY = (dy / distance) * this.speed;
+                    
+                    let nextGridX = Math.floor((this.x + stepX) / tileSize) * tileSize;
+                    let nextGridY = Math.floor((this.y + stepY) / tileSize) * tileSize;
+                    
+                    let hitBlock = buildings.some(b => (b.type === 'fence' || (b.type === 'gate' && !b.isOpen)) && b.x === nextGridX && b.y === nextGridY);
+                    
+                    if (!hitBlock) {
+                        this.x += stepX; 
+                        this.y += stepY; 
+                    } else {
+                        this.getNewTarget();
+                        this.decisionTimer = Date.now() + 2000;
+                    }
+                }
+                else {
+                    if (this.state === 'walk') { if(!isNight) this.getNewTarget(); this.checkAction(); }
+                    else if (this.state === 'go_home') { this.state = 'inside_home'; }
+                }
+            }
+
+            goToAnyHouse() {
+                let validHouses = buildings.filter(b => !b.isAbandoned && b.type !== 'fence' && b.type !== 'gate');
+                if (validHouses.length > 0) {
+                    let th = validHouses[Math.floor(Math.random() * validHouses.length)];
+                    this.targetX = th.x + 20; this.targetY = th.y + 26; this.state = 'go_home';
+                }
+            }
+
+            getNewTarget() {
+                let valid = false;
+                let attempts = 0;
+                while(!valid && attempts < 15) {
+                    let tx = Math.max(20, Math.min(canvas.width - 20, this.x + (Math.random() * 200 - 100)));
+                    let ty = Math.max(30, Math.min(canvas.height - 20, this.y + (Math.random() * 200 - 100)));
+                    let gX = Math.floor(tx / tileSize) * tileSize;
+                    let gY = Math.floor(ty / tileSize) * tileSize;
+                    let hit = buildings.some(b => b.x === gX && b.y === gY && (b.type === 'fence' || (b.type === 'gate' && !b.isOpen)));
+                    if(!hit) {
+                        this.targetX = tx; this.targetY = ty;
+                        valid = true;
+                    }
+                    attempts++;
+                }
+            }
+
+            findClosestReadyPlant() {
+                let closest = null, minDist = Infinity;
+                plants.forEach(p => {
+                    if (p.ready) {
+                        if (this.isKnight && !this.isBandit) {
+                            if (p.type !== 'apple' && p.type !== 'oak') return;
+                        }
+                        let d = Math.sqrt(Math.pow(this.x - (p.x + 20), 2) + Math.pow(this.y - (p.y + 20), 2));
+                        if (d < minDist) { minDist = d; closest = p; }
+                    }
+                });
+                return closest;
+            }
+
+            checkAction() {
+                for (let i = 0; i < plants.length; i++) {
+                    let p = plants[i];
+                    if (p.ready && Math.sqrt(Math.pow(this.x - (p.x + 20), 2) + Math.pow(this.y - (p.y + 20), 2)) < 50) {
+                        if (this.isHungry) {
+                            if (this.isKnight && !this.isBandit && p.type !== 'apple' && p.type !== 'oak') {
+                                continue; 
+                            }
+                            this.isHungry = false; this.hungerTimer = Date.now() + Math.random() * 25000 + 25000; this.starveTimeStart = null;
+                            showFloatingText(p.x + 10, p.y, "😋 З'їв посіви!");
+                            let sType = p.type, sX = p.x, sY = p.y, sFert = p.fertilized, sSuper = p.superFertilized;
+                            if (p.type === 'apple' || p.type === 'oak') { 
+                                if(p.type === 'oak') {
+                                    plants.forEach(pl => { if(pl.originX === p.originX && pl.originY === p.originY) { pl.progress = 0; pl.ready = false; } });
+                                } else { p.progress = 0; p.ready = false; }
+                            }
+                            else {
+                                plants.splice(i, 1);
+                                if (this.isFarmer) {
+                                    setTimeout(() => { plants.push({ x: sX, y: sY, type: sType, progress: 0, ready: false, fertilized: sFert, superFertilized: sSuper }); saveGame(); }, 600);
+                                }
+                            }
+                            updateUI(); saveGame(); break;
+                        } else if (Math.random() < 0.4) {
+                            if (this.isKnight && !this.isBandit && p.type !== 'apple' && p.type !== 'oak') {
+                                continue; 
+                            }
+                            let sType = p.type, sX = p.x, sY = p.y, sFert = p.fertilized, sSuper = p.superFertilized;
+                            if (p.type === 'oak') {
+                                let masterIdx = plants.findIndex(pl => pl.x === p.originX && pl.y === p.originY);
+                                harvestPlant(masterIdx, this.isFarmer, this.isKing);
+                            } else {
+                                harvestPlant(i, this.isFarmer, this.isKing);
+                            }
+                            if (this.isFarmer && sType !== 'apple' && sType !== 'oak') {
+                                setTimeout(() => {
+                                    if(!plants.some(pl => pl.x === sX && pl.y === sY) && !buildings.some(b => b.x === sX && b.y === sY)) {
+                                        plants.push({ x: sX, y: sY, type: sType, progress: 0, ready: false, fertilized: sFert, superFertilized: sSuper }); saveGame();
+                                    }
+                                }, 500);
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+
+            draw() {
+                if (this.state === 'inside_home') return;
+                ctx.fillStyle = this.color; ctx.fillRect(this.x - 5, this.y - 15, 10, 15);
+                ctx.fillStyle = '#ffdbac'; ctx.beginPath(); ctx.arc(this.x, this.y - 18, 5, 0, Math.PI * 2); ctx.fill();
+                if (this.isFarmer) { ctx.fillStyle = '#e5a93c'; ctx.fillRect(this.x - 9, this.y - 21, 18, 3); ctx.fillRect(this.x - 5, this.y - 25, 10, 5); }
+                if (isNight && this.state === 'go_home' && !this.isHungry) { ctx.font = '11px Arial'; ctx.fillText('💤', this.x - 5, this.y - (this.isFarmer ? 29 : 25)); }
+                if (this.isHungry) { ctx.font = 'bold 13px Arial'; ctx.fillStyle = '#ff1744'; ctx.fillText('🍖!', this.x - 7, this.y - (this.isFarmer ? 28 : 24)); }
+                if (this.isBandit) { ctx.font = 'bold 11px Arial'; ctx.fillStyle = '#000'; ctx.fillText('🕶️', this.x - 6, this.y - 22); }
+                if (this.isKing) { ctx.font = 'bold 12px Arial'; ctx.fillStyle = '#ffd700'; ctx.fillText('👑', this.x - 6, this.y - 23); }
+                if (this.isKnight) { ctx.font = 'bold 11px Arial'; ctx.fillStyle = '#cfd8dc'; ctx.fillText('⚔️', this.x - 6, this.y - 22); }
+                if (this.nightsWithoutSleep > 0 && !isNight) { ctx.font = '9px Arial'; ctx.fillStyle = '#ff5252'; ctx.fillText('⏰' + this.nightsWithoutSleep, this.x + 5, this.y - 15); }
+            }
+        }
+
+        let floatingTexts = [];
+        function showFloatingText(x, y, text) { floatingTexts.push({ x: x, y: y, text: text, life: 40 }); }
+
+        function harvestPlant(index, harvestedByFarmer = false, harvestedByKing = false) {
+            let p = plants[index], reward = 0;
+            if (p.type === 'wheat') reward = 12;
+            if (p.type === 'flower') reward = 10;
+            if (p.type === 'carrot') reward = 15;
+            if (p.type === 'potato') reward = 9;
+            if (p.type === 'apple') reward = harvestedByFarmer ? 120 : 30;
+            if (p.type === 'oak') reward = harvestedByFarmer ? 8000 : 3500;
+            
+            if (harvestedByKing) {
+                reward *= 10;
+            }
+            
+            money += reward; showFloatingText(p.x + 10, p.y, `+${reward}🪙`);
+            if (p.type === 'apple') { p.progress = 0; p.ready = false; } 
+            else if (p.type === 'oak') {
+                plants.forEach(pl => { if(pl.originX === p.originX && pl.originY === p.originY) { pl.progress = 0; pl.ready = false; } });
+            } else { plants.splice(index, 1); }
+            updateUI(); saveGame();
+        }
+
+        function checkSpaceForOak(startX, startY) {
+            for(let x = 0; x < 4; x++) {
+                for(let y = 0; y < 5; y++) {
+                    let cx = startX + x * tileSize;
+                    let cy = startY + y * tileSize;
+                    if (buildings.some(b => b.x === cx && b.y === cy) || plants.some(p => p.x === cx && p.y === cy)) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const cellX = Math.floor((e.clientX - rect.left) / tileSize) * tileSize;
+            const cellY = Math.floor((e.clientY - rect.top) / tileSize) * tileSize;
+            if (cellX < 0 || cellX >= canvas.width || cellY < 0 || cellY >= canvas.height) return;
+
+            const isB = buildings.some(b => b.x === cellX && b.y === cellY);
+            const isP = plants.some(p => p.x === cellX && p.y === cellY);
+
+            const gate = buildings.find(b => b.type === 'gate' && b.x === cellX && b.y === cellY);
+            if (gate && !['delete'].includes(currentMode)) {
+                gate.isOpen = !gate.isOpen;
+                showFloatingText(cellX + 10, cellY, gate.isOpen ? "🚪 Відкрито" : "🚪 Закрито");
+                saveGame();
+                return;
+            }
+
+            if (currentMode === 'delete') {
+                const fb = buildings.find(b => b.x === cellX && b.y === cellY);
+                if (fb) {
+                    humans = humans.filter(h => !(h.homeId && h.homeId.x === fb.x && h.homeId.y === fb.y));
+                    buildings = buildings.filter(b => !(b.x === cellX && b.y === cellY));
+                }
+                const p = plants.find(p => p.x === cellX && p.y === cellY);
+                if (p) {
+                    if (p.type === 'oak') {
+                        let origX = p.originX; let origY = p.originY;
+                        plants = plants.filter(pl => !(pl.originX === origX && pl.originY === origY));
+                    } else {
+                        plants = plants.filter(pl => !(pl.x === cellX && pl.y === cellY));
+                    }
+                }
+            } else if (currentMode === 'house' && !isB && !isP && money >= 50) {
+                money -= 50;
+                let isBandit = Math.random() < 0.05;
+                buildings.push({ x: cellX, y: cellY, type: isBandit ? 'bandit_house' : 'house', isAbandoned: false });
+                humans.push(new Human(cellX + 20, cellY + 50, false, {x: cellX, y: cellY}, isBandit, false, false));
+                if(isBandit) showFloatingText(cellX, cellY, "🚨 Секретний Бандит оселився!");
+            } else if (currentMode === 'farmhouse' && !isB && !isP && money >= 100) {
+                money -= 100;
+                let isBandit = Math.random() < 0.05;
+                buildings.push({ x: cellX, y: cellY, type: isBandit ? 'bandit_house' : 'farmhouse', isAbandoned: false });
+                humans.push(new Human(cellX + 20, cellY + 50, !isBandit, {x: cellX, y: cellY}, isBandit, false, false));
+                if(isBandit) showFloatingText(cellX, cellY, "🚨 Секретний Бандит оселився!");
+            } else if (currentMode === 'bandit_knighthouse' && !isB && !isP && money >= 100) {
+                money -= 100;
+                buildings.push({ x: cellX, y: cellY, type: 'bandit_knighthouse', isAbandoned: false });
+                humans.push(new Human(cellX + 20, cellY + 50, false, {x: cellX, y: cellY}, true, false, true));
+                showFloatingText(cellX, cellY, "🥷 Лицар Бандитів оселився!");
+            } else if (currentMode === 'knighthouse' && !isB && !isP && money >= 1000) {
+                money -= 1000;
+                buildings.push({ x: cellX, y: cellY, type: 'knighthouse', isAbandoned: false });
+                humans.push(new Human(cellX + 20, cellY + 50, false, {x: cellX, y: cellY}, false, false, true));
+                showFloatingText(cellX, cellY, "⚔️ Лицар прибув на захист!");
+            } else if (currentMode === 'kinghouse' && !isB && !isP && money >= 10000) {
+                money -= 10000;
+                let isBandit = Math.random() < 0.05;
+                buildings.push({ x: cellX, y: cellY, type: isBandit ? 'bandit_house' : 'kinghouse', isAbandoned: false });
+                humans.push(new Human(cellX + 20, cellY + 50, false, {x: cellX, y: cellY}, isBandit, !isBandit, false));
+                if(isBandit) showFloatingText(cellX, cellY, "🚨 Бандит захопив трон!");
+            } else if (currentMode === 'fence' && !isB && !isP && money >= 3) {
+                money -= 3; buildings.push({ x: cellX, y: cellY, type: 'fence', isAbandoned: false });
+            } else if (currentMode === 'gate' && !isB && !isP && money >= 10) {
+                money -= 10; buildings.push({ x: cellX, y: cellY, type: 'gate', isOpen: false, isAbandoned: false });
+            } else if (currentMode === 'oak' && money >= 15000) {
+                if (checkSpaceForOak(cellX, cellY)) {
+                    money -= 15000;
+                    for(let x = 0; x < 4; x++) {
+                        for(let y = 0; y < 5; y++) {
+                            plants.push({ x: cellX + x * tileSize, y: cellY + y * tileSize, type: 'oak', progress: 0, ready: false, fertilized: false, superFertilized: false, isPart: true, originX: cellX, originY: cellY });
+                        }
+                    }
+                } else {
+                    showFloatingText(cellX, cellY, "❌ Треба вільні 4х5 клітинок!");
+                }
+            } else if (currentMode === 'fertilizer') {
+                const plant = plants.find(p => p.x === cellX && p.y === cellY);
+                if (plant && !plant.fertilized && !plant.superFertilized && money >= 100) {
+                    money -= 100;
+                    if (plant.type === 'oak') {
+                        plants.forEach(pl => { if(pl.originX === plant.originX && pl.originY === plant.originY) pl.fertilized = true; });
+                    } else {
+                        plant.fertilized = true;
+                    }
+                    showFloatingText(cellX + 10, cellY, "🧪 Прискорено рост!");
+                }
+            } else if (currentMode === 'superfertilizer') {
+                const plant = plants.find(p => p.x === cellX && p.y === cellY);
+                if (plant && !plant.superFertilized && money >= 300) {
+                    money -= 300;
+                    if (plant.type === 'oak') {
+                        plants.forEach(pl => { if(pl.originX === plant.originX && pl.originY === plant.originY) { pl.superFertilized = true; pl.fertilized = false; } });
+                    } else {
+                        plant.superFertilized = true;
+                        plant.fertilized = false;
+                    }
+                    showFloatingText(cellX + 10, cellY, "🧪✨ Супер-Добриво (x20)!");
+                }
+            } else if (['wheat','flower','apple','carrot','potato'].includes(currentMode) && !isB && !isP) {
+                let cost = currentMode==='apple'?15:currentMode==='carrot'?6:currentMode==='potato'?4:5;
+                if (money >= cost) { money -= cost; plants.push({ x: cellX, y: cellY, type: currentMode, progress: 0, ready: false, fertilized: false, superFertilized: false }); }
+            } else if (currentMode === 'harvest') {
+                const pIdx = plants.findIndex(p => p.x === cellX && p.y === cellY && p.ready);
+                if (pIdx !== -1) {
+                    if (plants[pIdx].type === 'oak') {
+                        let masterIdx = plants.findIndex(pl => pl.x === plants[pIdx].originX && pl.y === plants[pIdx].originY);
+                        harvestPlant(masterIdx, false, false);
+                    } else {
+                        harvestPlant(pIdx, false, false);
+                    }
+                }
+            }
+            updateUI(); saveGame();
+        });
+
+        function gameLoop() {
+            gameTime = (gameTime + 1) % TOTAL_CYCLE;
+            let oldNight = isNight; isNight = gameTime >= DAY_DURATION;
+            
+            if(oldNight !== isNight) {
+                updateUI();
+                if (!isNight) {
+                    humans.forEach(h => {
+                        if (h.homeId) {
+                            if (!h.hasSleptThisNight) {
+                                h.nightsWithoutSleep++;
+                                showFloatingText(h.x, h.y - 30, `🥱 Без сну: ${h.nightsWithoutSleep}/3`);
+                            } else {
+                                h.nightsWithoutSleep = 0;
+                            }
+                        }
+                        h.hasSleptThisNight = false;
+                    });
+                }
+            }
+
+            ctx.fillStyle = '#55b050'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.strokeStyle = '#4da248'; ctx.lineWidth = 1;
+            for (let x = 0; x < canvas.width; x += tileSize) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke(); }
+            for (let y = 0; y < canvas.height; y += tileSize) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke(); }
+
+            plants.forEach(p => {
+                if (p.type === 'oak' && p.x === p.originX && p.y === p.originY) {
+                    if (!p.ready) {
+                        let speed = isNight ? 0.005 : 0.015; 
+                        if (p.fertilized) speed *= 3;
+                        if (p.superFertilized) speed *= 20; 
+                        plants.forEach(pl => {
+                            if(pl.originX === p.originX && pl.originY === p.originY) {
+                                pl.progress += speed; if (pl.progress >= 100) pl.ready = true;
+                            }
+                        });
+                    }
+                    
+                    ctx.fillStyle = '#5d4037';
+                    ctx.fillRect(p.originX + (tileSize * 1.5), p.originY + (tileSize * 2), tileSize, tileSize * 3);
+                    
+                    ctx.fillStyle = p.ready ? '#1b5e20' : '#4caf50';
+                    ctx.beginPath();
+                    ctx.arc(p.originX + (tileSize * 2), p.originY + (tileSize * 1.5), tileSize * 1.8, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    if (p.superFertilized) {
+                        ctx.strokeStyle = '#00a152'; ctx.lineWidth = 3;
+                        ctx.strokeRect(p.originX + 2, p.originY + 2, tileSize * 4 - 4, tileSize * 5 - 4);
+                    } else if (p.fertilized) {
+                        ctx.strokeStyle = '#00e5ff'; ctx.lineWidth = 2;
+                        ctx.strokeRect(p.originX + 2, p.originY + 2, tileSize * 4 - 4, tileSize * 5 - 4);
+                    }
+                    
+                    if (!p.ready) {
+                        ctx.fillStyle = 'rgba(0,0,0,0.4)';
+                        ctx.fillRect(p.originX + tileSize, p.originY + (tileSize * 4.5), tileSize * 2, 6);
+                        ctx.fillStyle = p.superFertilized ? '#00e676' : (p.fertilized ? '#00e5ff' : '#00ff00');
+                        ctx.fillRect(p.originX + tileSize, p.originY + (tileSize * 4.5), (p.progress / 100) * tileSize * 2, 6);
+                    }
+                    return;
+                } else if (p.type === 'oak') {
+                    return; 
+                }
+
+                if (!p.ready) { 
+                    let growFactor = isNight ? 0.08 : 0.2;
+                    let mult = 1;
+                    if (p.fertilized) mult = 3;
+                    if (p.superFertilized) mult = 20; 
+                    p.progress += growFactor * mult; 
+                    if (p.progress >= 100) p.ready = true; 
+                }
+                if (p.type === 'wheat') { ctx.fillStyle = p.ready ? '#e6c85e' : '#8bad40'; ctx.fillRect(p.x + 10, p.y + 10, 20, 20); }
+                else if (p.type === 'flower') { ctx.fillStyle = '#6e9e43'; ctx.fillRect(p.x + 18, p.y + 15, 4, 20); if (p.progress > 50) { ctx.fillStyle = '#ff6b6b'; ctx.beginPath(); ctx.arc(p.x + 20, p.y + 12, p.ready ? 8 : 4, 0, Math.PI*2); ctx.fill(); } }
+                else if (p.type === 'carrot') { ctx.fillStyle = '#8bad40'; ctx.fillRect(p.x + 16, p.y + 10, 8, 8); if (p.progress > 40) { ctx.fillStyle = '#ff9800'; ctx.fillRect(p.x + 14, p.y + 18, 12, p.ready ? 16 : 8); } }
+                else if (p.type === 'potato') { ctx.fillStyle = '#8e8a57'; ctx.fillRect(p.x + 8, p.y + 24, 24, 8); if (p.progress > 30) { ctx.fillStyle = p.ready ? '#8b5a2b' : '#a07840'; ctx.beginPath(); ctx.arc(p.x + 20, p.y + 24, p.ready ? 10 : 6, 0, Math.PI * 2); ctx.fill(); } }
+                else if (p.type === 'apple') { ctx.fillStyle = '#6d4c41'; ctx.fillRect(p.x + 16, p.y + 20, 8, 20); ctx.fillStyle = '#2e7d32'; ctx.beginPath(); ctx.arc(p.x + 20, p.y + 15, 14, 0, Math.PI*2); ctx.fill(); if (p.ready) { ctx.fillStyle = '#e53935'; ctx.beginPath(); ctx.arc(p.x + 13, p.y + 12, 3, 0, Math.PI*2); ctx.fill(); } }
+                
+                if (p.superFertilized) { ctx.strokeStyle = '#00a152'; ctx.lineWidth = 2; ctx.strokeRect(p.x + 2, p.y + 2, tileSize - 4, tileSize - 4); }
+                else if (p.fertilized) { ctx.strokeStyle = '#00e5ff'; ctx.lineWidth = 1.5; ctx.strokeRect(p.x + 2, p.y + 2, tileSize - 4, tileSize - 4); }
+                
+                if (!p.ready) { ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(p.x + 5, p.y + 32, 30, 4); ctx.fillStyle = p.superFertilized ? '#00e676' : (p.fertilized ? '#00e5ff' : '#00ff00'); ctx.fillRect(p.x + 5, p.y + 32, (p.progress / 100) * 30, 4); }
+            });
+
+            buildings.forEach(b => {
+                let isBanditBase = (b.type === 'bandit_house' || b.type === 'bandit_knighthouse');
+                
+                if (b.isAbandoned && b.type !== 'fence' && b.type !== 'gate') { ctx.fillStyle = '#212121'; ctx.fillRect(b.x + 4, b.y + 12, 32, 24); ctx.fillStyle = '#fff'; ctx.font = '10px Arial'; ctx.fillText('🏚️', b.x + 13, b.y + 11); return; }
+                
+                if (b.type === 'house' || b.type === 'bandit_house') { ctx.fillStyle = '#d7ccc8'; ctx.fillRect(b.x + 4, b.y + 12, 32, 24); ctx.fillStyle = '#d32f2f'; ctx.beginPath(); ctx.moveTo(b.x, b.y + 12); ctx.lineTo(b.x + 20, b.y); ctx.lineTo(b.x + 40, b.y + 12); ctx.closePath(); ctx.fill(); }
+                else if (b.type === 'farmhouse') { ctx.fillStyle = '#b3e5fc'; ctx.fillRect(b.x + 4, b.y + 12, 32, 24); ctx.fillStyle = '#0288d1'; ctx.beginPath(); ctx.moveTo(b.x, b.y + 12); ctx.lineTo(b.x + 20, b.y); ctx.lineTo(b.x + 40, b.y + 12); ctx.closePath(); ctx.fill(); }
+                else if (b.type === 'knighthouse' || b.type === 'bandit_knighthouse') { ctx.fillStyle = '#cfd8dc'; ctx.fillRect(b.x + 4, b.y + 12, 32, 24); ctx.fillStyle = '#455a64'; ctx.beginPath(); ctx.moveTo(b.x, b.y + 12); ctx.lineTo(b.x + 20, b.y); ctx.lineTo(b.x + 40, b.y + 12); ctx.closePath(); ctx.fill(); }
+                else if (b.type === 'kinghouse') { 
+                    ctx.fillStyle = '#fff9c4'; ctx.fillRect(b.x + 2, b.y + 10, 36, 26); 
+                    ctx.fillStyle = '#fbc02d'; ctx.fillRect(b.x, b.y, tileSize, 10); 
+                    ctx.fillStyle = '#ffb300'; ctx.beginPath(); ctx.moveTo(b.x + 6, b.y); ctx.lineTo(b.x + 12, b.y - 8); ctx.lineTo(b.x + 20, b.y - 2); ctx.lineTo(b.x + 28, b.y - 8); ctx.lineTo(b.x + 34, b.y); ctx.closePath(); ctx.fill();
+                }
+                else if (b.type === 'fence') {
+                    ctx.fillStyle = '#5d4037'; ctx.fillRect(b.x + 6, b.y + 6, 28, 28);
+                    ctx.fillStyle = '#8d6e63'; ctx.fillRect(b.x + 10, b.y + 10, 20, 4); ctx.fillRect(b.x + 10, b.y + 26, 20, 4);
+                }
+                else if (b.type === 'gate') {
+                    ctx.fillStyle = '#795548'; ctx.fillRect(b.x + 4, b.y + 14, 32, 12);
+                    if (!b.isOpen) { ctx.fillStyle = '#3e2723'; ctx.fillRect(b.x + 6, b.y + 6, 6, 28); ctx.fillRect(b.x + 28, b.y + 6, 6, 28); }
+                    else { ctx.fillStyle = '#8d6e63'; ctx.fillRect(b.x + 4, b.y + 4, 6, 8); }
+                }
+
+                if (isBanditBase) {
+                    ctx.fillStyle = '#000000';
+                    ctx.fillRect(b.x + 8, b.y + 18, 4, 4);
+                    ctx.fillRect(b.x + 28, b.y + 18, 4, 4);
+                }
+            });
+
+            for (let i = humans.length - 1; i >= 0; i--) { humans[i].update(); if (humans[i]) humans[i].draw(); }
+            for (let i = guards.length - 1; i >= 0; i--) { guards[i].update(); if (guards[i]) guards[i].draw(); }
+            for (let i = royalGuards.length - 1; i >= 0; i--) { royalGuards[i].update(); if (royalGuards[i]) royalGuards[i].draw(); }
+            
+            if (isNight) {
+                let nightProgress = gameTime - DAY_DURATION, alpha = 0.45;
+                if (nightProgress < 400) alpha = (nightProgress / 400) * 0.45;
+                if (TOTAL_CYCLE - gameTime < 400) alpha = ((TOTAL_CYCLE - gameTime) / 400) * 0.45;
+                ctx.fillStyle = `rgba(15, 20, 50, ${alpha})`; ctx.fillRect(0, 0, canvas.width, canvas.height);
+            }
+
+            for (let i = floatingTexts.length - 1; i >= 0; i--) {
+                let t = floatingTexts[i]; t.y -= 0.5; t.life--;
+                ctx.fillStyle = `rgba(255, 235, 59, ${t.life / 40})`; ctx.font = 'bold 12px Arial'; ctx.fillText(t.text, t.x, t.y);
+                if (t.life <= 0) floatingTexts.splice(i, 1);
+            }
+            requestAnimationFrame(gameLoop);
+        }
+
+        setInterval(saveGame, 3000);
+        loadGame(); updateUI(); gameLoop();
+        window.addEventListener('resize', resizeCanvas);
+    </script>
+</body>
+</html>
